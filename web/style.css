@@ -552,6 +552,8 @@ dialog[open]::backdrop { animation: fade .28s ease; }
 .foot .foot-in a { color: var(--fg); text-decoration: none; width: fit-content; }
 .foot .foot-in a:hover { color: var(--accent); }
 .foot .foot-in p { max-width: 34ch; }
+.foot .foot-in .foot-pages { grid-template-columns: repeat(2, max-content); column-gap: 36px; }   /* sahifalar ikki ustunda */
+.foot .foot-in .foot-pages .label { grid-column: 1 / -1; }
 .foot .foot-bottom { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-block: 14px 28px; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; }
 
 /* kirish va surilganda paydo bo'lish */
@@ -1594,6 +1596,27 @@ html.menu-open .nav-burger i::after { transform: translateY(-6px) rotate(-45deg)
   html.menu-open .nav.has-burger ul > li.nav-tile:nth-child(7n + 5) > a { --tile-img: url("hero/2.jpg"); --tile-pos: 50% 70%; }
   html.menu-open .nav.has-burger ul > li.nav-tile:nth-child(7n + 6) > a { --tile-img: url("hero/4.jpg"); --tile-pos: 85% 80%; --tile-flip: scaleX(-1); }
   html.menu-open .nav.has-burger ul > li.nav-tile:nth-child(7n + 7) > a { --tile-img: url("hero/5.jpg"); --tile-pos: 10% 75%; --tile-flip: scaleX(-1); }
+  /* har bo'lim o'z mavzusidagi foto bilan (bgpicker.js SECTION bilan bir xil): Mahsulotlar — material namunalari, Konstruktor — 3D model,
+     Erkin qurish — qo'lda eskiz, Loyiha bo'limlari — karkas qurilishi, Galereya — tayyor interyer, Sozlamalar — ish joyi. Yuqoridagi tartib bo'yicha rasm — zaxira */
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[data-view="bosh"],
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[href="index.html"] { --tile-img: url("hero/1.jpg"); --tile-pos: 50% 60%; --tile-flip: none; }
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[data-view="konstruktor"],
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[href="designer.html"] { --tile-img: url("fon/b-konstruktor.jpg"); --tile-pos: 62% 50%; --tile-flip: none; }
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[data-view="erkin"],
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[href="builder.html"],
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[href="paper.html"] { --tile-img: url("fon/b-erkin.jpg"); --tile-pos: 50% 40%; --tile-flip: none; }
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[data-view="gp"],
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[href="gp.html"] { --tile-img: url("fon/b-gp.jpg"); --tile-pos: 50% 50%; --tile-flip: none; }
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[data-view="ar"],
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[href="ar.html"] { --tile-img: url("fon/b-ar.jpg"); --tile-pos: 50% 50%; --tile-flip: none; }
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[data-view="bolimlar"],
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[href="bolimlar.html"] { --tile-img: url("fon/b-bolimlar.jpg"); --tile-pos: 40% 45%; --tile-flip: none; }
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[data-view="galereya"] { --tile-img: url("fon/b-galereya.jpg"); --tile-pos: 50% 55%; --tile-flip: none; }
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[data-view="mahsulotlar"],
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[href="shop.html"] { --tile-img: url("fon/b-mahsulotlar.jpg"); --tile-pos: 50% 50%; --tile-flip: none; }
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[data-view="sozlamalar"],
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[href="settings.html"],
+  html.menu-open .nav.has-burger ul > li.nav-tile > a[href="admin.html"] { --tile-img: url("fon/b-sozlamalar.jpg"); --tile-pos: 50% 50%; --tile-flip: none; }
   html.menu-open .nav.has-burger ul > li.nav-tile > a > * { position: relative; }
   /* kichik tugmalar (yordam, til, kirish) — kartochkalar ostida bitta qatorda */
   html.menu-open .nav.has-burger ul > li:not(.nav-tile) { grid-column: span 1; align-self: center; margin: 4px 0 0; }

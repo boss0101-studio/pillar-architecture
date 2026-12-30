@@ -672,6 +672,27 @@
     R.renderer.render(R.scene, R.camera);
   }
   function schedule3d() { clearTimeout(buildT); buildT = setTimeout(build3d, 40); }
+  // Realistik cherepitsa teksturasi: 0,3 m ustun × 0,24 m qator, 1,2 m da takrorlanadi (Konstruktor 3D'si bilan bir xil o'lcham va rang).
+  // Bir marta chiziladi va build3d qayta yig'ilganda ham saqlanadi (disp ro'yxatiga kirmaydi).
+  let tileTexC = null;
+  function tileTex() {
+    if (tileTexC) return tileTexC;
+    const n = 512, c = document.createElement("canvas"); c.width = c.height = n; const x = c.getContext("2d");
+    let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+    const cols = 4, rows = 5, cw = n / cols, rh = n / rows;
+    x.fillStyle = "#3b2f2a"; x.fillRect(0, 0, n, n);
+    for (let r = -1; r <= rows; r++) for (let k = 0; k < cols; k++) {
+      const y = r * rh + (k % 2) * rh / 2, l = 0.85 + rnd() * 0.25, col = a => `rgb(${125 * l * a | 0},${102 * l * a | 0},${91 * l * a | 0})`;
+      const g = x.createLinearGradient(k * cw, 0, (k + 1) * cw, 0);
+      g.addColorStop(0, col(0.7)); g.addColorStop(0.35, col(1.12)); g.addColorStop(0.8, col(0.92)); g.addColorStop(1, col(0.5));
+      x.fillStyle = g; x.fillRect(k * cw, y, cw, rh);
+      x.fillStyle = "rgba(0,0,0,.38)"; x.fillRect(k * cw, y + rh - 6, cw, 6);   // qator pastki cheti: keyingi qator ustiga tushgan soya
+    }
+    for (let i = 0; i < 5000; i++) { x.fillStyle = `rgba(0,0,0,${rnd() * 0.18})`; x.fillRect(rnd() * n, rnd() * n, 2, 2); }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 1.2, 1 / 1.2);
+    if (R) t.anisotropy = R.renderer.capabilities.getMaxAnisotropy();
+    return (tileTexC = t);
+  }
   function build3d() {
     if (!R) return;
     R.disp.splice(0).forEach(o => o.dispose && o.dispose());
@@ -680,6 +701,8 @@
     const T = o => { R.disp.push(o); return o; };
     const matC = {}, mat = (c, extra) => matC[c + JSON.stringify(extra || {})] || (matC[c + JSON.stringify(extra || {})] = T(new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, ...extra })));
     const glass = mat(0x4d7396, { roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.6 }), frame = mat(0xf2f2f0), doorM = mat(0x6b4a2e), slabM = mat(0xdcd8ce), floorM = mat(0xc9b08a);
+    // realistik uy: cherepitsali tom (tekstura + bo'rtiq), to'q yog'och karkas — burchak ustunlari, qavat to'sinlari, bo'g'ot taxtasi
+    const roofM = T(new THREE.MeshStandardMaterial({ map: tileTex(), bumpMap: tileTex(), bumpScale: 0.04, roughness: 0.8, side: THREE.DoubleSide })), beamM = mat(0x3e2a1c, { roughness: 0.75 });
     const box = (w, h, d, m, x, y, z, parent, shadow = true) => { const b = new THREE.Mesh(T(new THREE.BoxGeometry(w, h, d)), m); b.position.set(x, y, z); b.castShadow = shadow; b.receiveShadow = true; parent.add(b); return b; };
     const shapeOf = pts => { const s = new THREE.Shape(); pts.forEach((p, i) => (i ? s.lineTo(p[0], -p[1]) : s.moveTo(p[0], -p[1]))); s.closePath(); return s; };
     const slab = (pts, y, th, m) => { const me = new THREE.Mesh(T(new THREE.ExtrudeGeometry(shapeOf(pts), { depth: th, bevelEnabled: false })), m); me.rotation.x = -Math.PI / 2; me.position.y = y; me.castShadow = true; me.receiveShadow = true; g.add(me); };
@@ -694,14 +717,25 @@
       level.chains.forEach(c => { if (c.k === "out" && c.closed && c.pts.length >= 3) {
         if (li === 0) slab(c.pts, 0, 0.08, floorM); else slab(c.pts, y0 - SLAB, SLAB, slabM);
         if (top && (M.roof === "tekis" || M.roof === "gumbaz") && !kesim) slab(c.pts, y0 + h, 0.25, slabM);
+        c.pts.forEach(([x, z]) => box(M.outT + 0.1, h, M.outT + 0.1, beamM, x, y0 + h / 2, z, g));   // karkas: kontur burchagidagi yog'och ustun
       } });
       if (top && !kesim && (M.roof === "nishab" || M.roof === "gumbaz")) roofForms(level).forms.forEach(fm => {
         if (M.roof === "nishab") {                                     // chetlardan markazdagi cho'qqiga (har qanday kontur uchun)
           const pos = [], apex = [fm.cx, y0 + h + fm.R, fm.cz], ring = fm.c.pts, cx = fm.cx, cz = fm.cz;
           const eave = ring.map(([x, z]) => { const dx = x - cx, dz = z - cz, l = Math.hypot(dx, dz) || 1; return [x + dx / l * 0.4, z + dz / l * 0.4]; });   // 40 sm chiqish
-          eave.forEach(([x, z], i) => { const [x2, z2] = eave[(i + 1) % eave.length]; pos.push(x, y0 + h, z, x2, y0 + h, z2, ...apex); });
-          const geo = T(new THREE.BufferGeometry()); geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3)); geo.computeVertexNormals();
-          const me = new THREE.Mesh(geo, mat(0x8e4a32, { side: THREE.DoubleSide })); me.castShadow = true; me.receiveShadow = true; g.add(me);
+          const uv = [];
+          eave.forEach(([x, z], i) => {
+            const [x2, z2] = eave[(i + 1) % eave.length]; pos.push(x, y0 + h, z, x2, y0 + h, z2, ...apex);
+            // UV metrda: u — bo'g'ot bo'ylab, v — nishab bo'ylab yuqoriga (cherepitsa qatorlari bo'g'otga parallel yotadi)
+            const ax = x2 - x, az = z2 - z, L = Math.hypot(ax, az) || 1, px = apex[0] - x, py = apex[1] - (y0 + h), pz = apex[2] - z;
+            const ua = (px * ax + pz * az) / L, va = Math.hypot(px - ua * ax / L, py, pz - ua * az / L);
+            uv.push(0, 0, L, 0, ua, va);
+            const fa = new THREE.Mesh(T(new THREE.BoxGeometry(L, 0.2, 0.06)), beamM);   // bo'g'ot taxtasi
+            fa.position.set((x + x2) / 2, y0 + h - 0.06, (z + z2) / 2); fa.rotation.y = -Math.atan2(az, ax); fa.castShadow = true; g.add(fa);
+          });
+          const geo = T(new THREE.BufferGeometry()); geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+          geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uv), 2)); geo.computeVertexNormals();
+          const me = new THREE.Mesh(geo, roofM); me.castShadow = true; me.receiveShadow = true; g.add(me);
           maxH = Math.max(maxH, y0 + h + fm.R);
         } else {
           const r = fm.r, dh = r * 0.45, yb = y0 + h + 0.25;
@@ -731,6 +765,7 @@
           cur = b;
         });
         solid(cur, sg.L + eb);
+        if (sg.k === "out" && !MT.glass) box(sg.L + ea + eb, 0.16, sg.t + 0.08, beamM, (sg.L + eb - ea) / 2, hh - 0.08, 0, wg);   // qavat to'sini (tashqi devor tepasida)
         maxH = Math.max(maxH, y0 + wallH);
         [sg.a, sg.b].forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); });
       });

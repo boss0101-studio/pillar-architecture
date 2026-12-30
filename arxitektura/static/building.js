@@ -57,7 +57,7 @@ const backType = p => (p.back && p.back !== "mos" && WINDOW_CELL[p.back]) || upp
 const sideType = p => (p.side && p.side !== "mos" && WINDOW_CELL[p.side]) || upperType(p);
 // Tom qoplamasi: rang (2D/3D) va realistik tekstura turi (view3d DRAW: roof — cherepitsa, seam — falsli metall)
 const ROOF_MATS = {
-  standart: { label: "Standart", fill: "#6a5047", real: "#7e4632", kind: "roof" },
+  standart: { label: "Standart", fill: "#6a5047", real: "#7d665b", kind: "roof" },
   cherepitsa: { label: "Qizil cherepitsa", fill: "#a24b2e", real: "#a24b2e", kind: "roof" },
   shingla: { label: "Yumshoq cherepitsa", fill: "#4a4644", real: "#4a4644", kind: "roof" },
   metall: { label: "Metall (falsli)", fill: "#3d4b57", real: "#3d4b57", kind: "seam" },

@@ -111,7 +111,7 @@ const UstunAdvisor = (function () {
       "Meni bossangiz, AI yordamchi oynasi ochiladi: xatolikni ham shu yerdan so'rang.",
     ],
     bosh: [
-      "Boshlash uchun Konstruktorni oching yoki bosh sahifadagi tezkor loyiha ustasidan foydalaning.",
+      "Boshlash uchun Konstruktorni oching.",
       "Pastdagi kalkulyator maydon va sifatga qarab dastlabki smetani hisoblaydi.",
     ],
     konstruktor: [

@@ -515,7 +515,7 @@ AI_DESIGN_TOOL = {
     },
 }
 # Bo'limga o'tish: model kalitni tanlaydi, brauzer (ai.js) o'zi ochadi
-NAV_KEYS = {"bosh": "Bosh sahifa", "tezkor": "Tezkor loyiha", "konstruktor": "Konstruktor", "erkin": "Erkin qurish", "qogoz": "Qo'lda chizish",
+NAV_KEYS = {"bosh": "Bosh sahifa", "konstruktor": "Konstruktor", "erkin": "Erkin qurish", "qogoz": "Qo'lda chizish",
             "gp": "Bosh reja (GP)", "ar": "Arxitektura (AR)", "bolimlar": "Loyiha bo'limlari", "kr": "Konstruksiyalar (AS/KJ/KM/KD)",
             "ov": "Isitish va ventilyatsiya (OV)", "vk": "Suv va kanalizatsiya (VK)", "eom": "Elektr (EOM)", "gs": "Gaz (GS)", "ss": "Aloqa (SS)",
             "ps": "Yong'in xavfsizligi (PS)", "tx": "Texnologik yechimlar (TX)", "pos": "Qurilishni tashkil etish (POS)", "oos": "Atrof-muhit (OOS)",

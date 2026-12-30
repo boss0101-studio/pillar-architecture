@@ -240,7 +240,8 @@
   // Haqiqiy o'lchamdagi teksturalar (g'isht 250×65 mm, chok 10 mm va h.k.) rang + bo'rtiq (bump) xaritasi bilan,
   // osmon gumbazi, osmondan atrof yorug'ligi (PMREM: oynalarda osmon aksi), ACES tonlash, maysa, otmostka, uzoqdagi daraxtlar.
   // "Maket" rejimi (oq plinta va to'r) bitta tugma bilan qaytadi; tanlov brauzerda eslab qolinadi.
-  let real = (() => { try { return localStorage.getItem("ustun-3d-real") === "1"; } catch { return false; } })();   // standart: oddiy maket (engil), Realistik va Aylanish tugma bilan yoqiladi
+  // standart: Realistik (cherepitsa, yog'och karkas, ayvon, supa); "Maket" tugmasi bilan engil rejimga o'tiladi ("0" eslab qolinadi)
+  let real = (() => { try { return localStorage.getItem("ustun-3d-real") !== "0"; } catch { return true; } })();
   const realTex = {}, REAL_TILE = 1.2;
   let skyDome = null, envDome = null, envScene = null, envRT = null, pmrem = null, envTimer = 0, skyState = null;
   const seeded = s => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
@@ -353,6 +354,31 @@
     m.userData.wuv = opts.wuv !== false; m.userData.real = 1;
     return m;
   }
+  // Realistik cherepitsa qatlami: tom plitasi ustida haqiqiy bo'rtiqli to'lqin va qatorlar (geometriya, faqat rasm emas).
+  // To'lqin 0,3 m va qator 0,24 m — "roof" teksturasining ustun va qatoriga aynan mos (UV metrda).
+  // Plita lokal x bo'ylab qiya: eave = -1 — bo'g'ot (pastki chet) x ning manfiy uchida, +1 — musbat uchida.
+  const ROOF_TILE = "#7d665b", TILE_W = 0.3, TILE_C = 0.24;
+  function tileSheet(len, wid, eave) {
+    let nx = Math.ceil(len / TILE_C) * 4, nz = Math.ceil(wid / TILE_W) * 6;
+    const k = Math.min(1, Math.sqrt(90000 / ((nx + 1) * (nz + 1))));       // juda katta tomda ham 90 ming nuqtadan oshmasin
+    nx = Math.max(8, Math.round(nx * k)); nz = Math.max(8, Math.round(nz * k));
+    const pos = new Float32Array((nx + 1) * (nz + 1) * 3), uv = new Float32Array((nx + 1) * (nz + 1) * 2), idx = [];
+    for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) {
+      const x = -len / 2 + len * i / nx, z = -wid / 2 + wid * j / nz, s = eave < 0 ? x + len / 2 : len / 2 - x;   // s — bo'g'otdan masofa
+      const t = (s / TILE_C) % 1, hump = Math.sqrt(Math.abs(Math.sin(Math.PI * (z + wid / 2) / TILE_W)));   // yumaloq cherepitsa, o'tkir ariqcha
+      const n = i * (nz + 1) + j;
+      pos[n * 3] = x; pos[n * 3 + 1] = 0.012 + 0.045 * hump + 0.03 * (1 - t); pos[n * 3 + 2] = z;   // har qator pastki cheti qalinroq — ustma-ust yotadi
+      uv[n * 2] = z + wid / 2; uv[n * 2 + 1] = s;
+    }
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      const a = i * (nz + 1) + j, b = a + nz + 1;
+      idx.push(a, a + 1, b, b, a + 1, b + 1);                                // yuzasi yuqoriga qaraydi
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(idx); geo.computeVertexNormals();
+    return geo;
+  }
   // Box geometriya UV'lari 0..1 dan metrga: tekstura har qanday o'lchamdagi qutida bir xil zichlikda turadi
   function worldUV(geo) {
     if (geo.userData.wuv || !geo.parameters || geo.type !== "BoxGeometry") return;
@@ -433,19 +459,32 @@
     }
     return track(new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: aoTex, transparent: true, opacity: 0.55, depthWrite: false }));
   }
-  function realSurroundings(layout, mx, mz, span) {
+  function realSurroundings(layout, mx, mz, span, list) {
     if (!real) return;
     const env = new THREE.Group(); group.add(env);
     const gm = track(realMat("grass", null, { rep: 4, wuv: false })); gm.map = gm.map.clone(); gm.bumpMap = gm.bumpMap.clone();
     [gm.map, gm.bumpMap].forEach(t => { t.repeat.set(900 / 4, 900 / 4); t.needsUpdate = true; track(t); });
     vrGround.material = gm; vrGround.position.y = -0.01; vrGround.visible = true;
     const pav = track(realMat("paving", null, { rep: 1.2 }));
-    layout.forEach(l => {                                            // otmostka: uy atrofida 1 m beton yo'lak
-      const a = new THREE.Mesh(track(new THREE.BoxGeometry(l.W + 2, 0.04, l.D + 2)), pav);
-      a.position.set(l.cx, 0.0, l.cz); a.rotation.y = (l.rot * Math.PI) / 180; a.receiveShadow = true; env.add(a);
+    const con = track(realMat("panel", "#b7b2a8", { rep: 1.2 })), SUP = 0.15;
+    layout.forEach((l, i) => {
+      const p = list && list[i] ? list[i].params : null, rect = p && shapeOf(p) === "rect";
+      let aoY = 0.025;
+      if (rect) {                                                    // beton supa: uy atrofida 15 sm ko'tarilgan halqa (old tomoni kengroq) va zina
+        const gp = new THREE.Group(); gp.position.set(l.cx, 0, l.cz); gp.rotation.y = (l.rot * Math.PI) / 180; env.add(gp);
+        const fr = 1.6, sd = 0.9, slabB = (w, h, d, x, y, z) => { const m = new THREE.Mesh(track(new THREE.BoxGeometry(w, h, d)), con); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; gp.add(m); };
+        slabB(l.W + 2 * sd, SUP, fr, 0, SUP / 2, l.D / 2 + fr / 2);
+        slabB(l.W + 2 * sd, SUP, sd, 0, SUP / 2, -l.D / 2 - sd / 2);
+        slabB(sd, SUP, l.D, l.W / 2 + sd / 2, SUP / 2, 0); slabB(sd, SUP, l.D, -l.W / 2 - sd / 2, SUP / 2, 0);
+        slabB(2.2, SUP / 2, 0.35, 0, SUP / 4, l.D / 2 + fr + 0.175);    // pog'ona
+        aoY = SUP + 0.006;
+      } else {                                                       // shakldor plan: tekis otmostka (1 m beton yo'lak)
+        const a = new THREE.Mesh(track(new THREE.BoxGeometry(l.W + 2, 0.04, l.D + 2)), pav);
+        a.position.set(l.cx, 0.0, l.cz); a.rotation.y = (l.rot * Math.PI) / 180; a.receiveShadow = true; env.add(a);
+      }
       // kontakt soya (arzon "ambient occlusion"): devor tagida yumshoq qorayish — uy yerga "o'tirgandek" ko'rinadi
       const ao = new THREE.Mesh(track(new THREE.PlaneGeometry(l.W + 2.4, l.D + 2.4)), aoMat());
-      ao.rotation.x = -Math.PI / 2; ao.rotation.z = (l.rot * Math.PI) / 180; ao.position.set(l.cx, 0.025, l.cz); ao.renderOrder = 1; ao.raycast = () => {}; env.add(ao);
+      ao.rotation.x = -Math.PI / 2; ao.rotation.z = (l.rot * Math.PI) / 180; ao.position.set(l.cx, aoY, l.cz); ao.renderOrder = 1; ao.raycast = () => {}; env.add(ao);
     });
     // uzoqdagi daraxtlar halqasi (uy va hovliga tegmaydi)
     const rnd = seeded(31), trunkG = track(new THREE.CylinderGeometry(0.14, 0.24, 1, 7)), crownG = track(new THREE.IcosahedronGeometry(1, 1));
@@ -502,9 +541,35 @@
       }
       return track(m);
     };
-    const ledgeMat = track(real ? realMat("plaster", shade(mat.fill, 0.82)) : new THREE.MeshStandardMaterial({ color: new THREE.Color(mat.fill).multiplyScalar(0.82), roughness: 0.9 }));
+    // qavat belbog'lari va karniz: realistik rejimda to'q yog'och to'sinlar (karkasning gorizontal qismi)
+    const ledgeMat = track(real ? (glassy ? realMat("plaster", shade(mat.fill, 0.82)) : realMat("wood", "#4a3222", { rep: 1.2 })) : new THREE.MeshStandardMaterial({ color: new THREE.Color(mat.fill).multiplyScalar(0.82), roughness: 0.9 }));
     const woodMat = track(real ? realMat("wood", "#6b4a2e", { rep: 1.2 }) : new THREE.MeshStandardMaterial({ color: 0x6b4a2e, roughness: 0.7 }));
     const plainMat = track(real ? realMat("plaster", glassy ? "#d9dde0" : mat.fill) : new THREE.MeshStandardMaterial({ color: mat.fill, roughness: 0.9 }));
+    // Realistik: cherepitsali tom bo'rtiqli qatlam bilan, bo'g'ot va karkas — to'q yog'och, frontonlar — tik taxtalar
+    const tiled = real ? (RM ? (RM.kind === "roof" ? RM.real : null) : ROOF_TILE) : null;
+    const tileMat = tiled ? track(realMat("roof", tiled, { wuv: false })) : null;
+    const ridgeMat = tiled ? track(realMat("roof", shade(tiled, 0.72), { wuv: false })) : null;
+    const eaveMat = real ? track(realMat("wood", "#3e2a1c", { rep: 1.2 })) : null;
+    const frameOn = real && !glassy;
+    // Nishab plitasi (Box) ustiga cherepitsa qatlami; plitaning o'zi to'q yog'och bo'g'ot taxtasiga aylanadi
+    function tileUp(sl, eave) {
+      if (!tiled) return sl;
+      const P = sl.geometry.parameters; sl.material = eaveMat;
+      sl.add(mk(track(tileSheet(P.width, P.depth, eave)), tileMat, 0, P.height / 2, 0));
+      return sl;
+    }
+    // Tizma (qirra) cherepitsasi: ikki nishab tutashgan joy bo'ylab yarim silindr
+    function ridge(L, x, y, z, alongX) {
+      const r = mk(track(new THREE.CylinderGeometry(0.16, 0.16, L, 12)), ridgeMat, x, y, z);
+      if (alongX) r.rotation.z = Math.PI / 2; else r.rotation.x = Math.PI / 2;
+      return r;
+    }
+    const gableMat = (w, h) => (tiled ? woodMat : wallMat(w, h));
+    // Yog'och karkas ustuni: qavat bo'yicha bo'laklar (kesimda yuqori qavatlar bilan birga yashirinadi)
+    const frameM = frameOn ? track(realMat("wood", "#4a3222", { rep: 1.2 })) : null;
+    function posts(G, w, d, x, z) {
+      for (let f = 0; f < p.floors; f++) { const b = box(w, p.floor_h, d, frameM, x, f * p.floor_h + p.floor_h / 2, z); b.userData.fl = f; G.add(b); }
+    }
 
     function cellTemplate(type, cw, ch, wm) {
       const grp = new THREE.Group(), o = OPENING[type];
@@ -629,6 +694,10 @@
       if (baseMat) ps.rings.forEach((r, i) => out.add(prism(i ? [offsetRing(r, -0.02), offsetRing(r, 0.1)] : [offsetRing(r, 0.1), offsetRing(r, -0.02)], BASE_H, 0, baseMat)));   // poydevor
       for (let f = 1; f < p.floors; f++) bands.forEach(b => out.add(prism(b, 0.12, f * p.floor_h - 0.06, ledgeMat)));
 
+      if (frameOn && ps.outer.length <= 12) {                         // yog'och karkas: kontur burchaklarida ustunlar (aylana planda emas)
+        const fg = new THREE.Group(); out.add(fg); walls.push(fg);
+        ps.outer.forEach(([x, z]) => posts(fg, 0.24, 0.24, X(x), Z(z)));
+      }
       const roofMark = out.children.length;
       out.add(prism(grow(0.25), 0.22, Hb - 0.11, ledgeMat));          // karniz
       const parapet = h => E.forEach(e => {
@@ -652,17 +721,18 @@
         const R = type === "nishab" ? Math.min(w * 0.4, 7) : type === "bir" ? Math.min(w * 0.25, 4.5) : Math.min(Math.min(w, d) * 0.32, 6.5);
         if (type === "nishab") {
           const yE = -R * oh / (w / 2), len = Math.hypot(w / 2 + oh, R - yE), ang = Math.atan2(R - yE, w / 2 + oh), mid = -(w / 2 + oh) / 2, midY = (yE + R) / 2;
-          const sl = box(len, 0.25, d + 2 * oh, roofMat, mid, midY + 0.12, 0); sl.rotation.z = ang;
-          const sr = box(len, 0.25, d + 2 * oh, roofMat, -mid, midY + 0.12, 0); sr.rotation.z = -ang;
+          const sl = tileUp(box(len, 0.25, d + 2 * oh, roofMat, mid, midY + 0.12, 0), -1); sl.rotation.z = ang;
+          const sr = tileUp(box(len, 0.25, d + 2 * oh, roofMat, -mid, midY + 0.12, 0), 1); sr.rotation.z = -ang;
           const tri = new THREE.Shape(); tri.moveTo(-w / 2, 0); tri.lineTo(w / 2, 0); tri.lineTo(0, R); tri.lineTo(-w / 2, 0);
-          const triGeo = track(new THREE.ExtrudeGeometry(tri, { depth: T, bevelEnabled: false })), triMat = wallMat(w, R);
+          const triGeo = track(new THREE.ExtrudeGeometry(tri, { depth: T, bevelEnabled: false })), triMat = gableMat(w, R);
           const gb = mk(triGeo, triMat, 0, 0, -(d / 2 - T)); gb.rotation.y = Math.PI;
           grp.add(sl, sr, mk(triGeo, triMat, 0, 0, d / 2 - T), gb);
+          if (tiled) grp.add(ridge(d + 2 * oh, 0, R + 0.36, 0, false));
         } else if (type === "bir") {
           const k = R / w, len = Math.hypot(w + 2 * oh, R + 2 * k * oh), ang = Math.atan2(R, w);
-          const sl = box(len, 0.3, d + 2 * oh, roofMat, 0, R / 2 + 0.15, 0); sl.rotation.z = ang; grp.add(sl);
+          const sl = tileUp(box(len, 0.3, d + 2 * oh, roofMat, 0, R / 2 + 0.15, 0), -1); sl.rotation.z = ang; grp.add(sl);
           const tri = new THREE.Shape(); tri.moveTo(-w / 2, 0); tri.lineTo(w / 2, 0); tri.lineTo(w / 2, R); tri.lineTo(-w / 2, 0);
-          const triGeo = track(new THREE.ExtrudeGeometry(tri, { depth: T, bevelEnabled: false })), triMat = wallMat(w, R);
+          const triGeo = track(new THREE.ExtrudeGeometry(tri, { depth: T, bevelEnabled: false })), triMat = gableMat(w, R);
           grp.add(mk(triGeo, triMat, 0, 0, d / 2 - T), mk(triGeo, triMat, 0, 0, -d / 2), box(T, R, d, wallMat(d, R), w / 2 - T / 2, R / 2, 0));
         } else {
           const a = w / 2 + oh, b = d / 2 + oh, A = [-a, 0, b], B = [a, 0, b], C = [a, 0, -b], E2 = [-a, 0, -b], Pk = [0, R, 0];
@@ -752,6 +822,29 @@
         if (BASE_GAP.has(cellType(p, cells, 0, b))) continue;
         const xa = b === 0 ? -W / 2 - bt : -W / 2 + b * p.bay_w, xb = b === p.bays - 1 ? W / 2 + bt : -W / 2 + (b + 1) * p.bay_w;
         out.add(box(xb - xa, bh, bt, baseMat, (xa + xb) / 2, bh / 2, D / 2 + bt / 2));
+      }
+    }
+    // Realistik: yog'och karkas (burchak va oraliq ustunlari) va old eshiklar ustida cherepitsali ayvon (ustunlarda)
+    const frame = new THREE.Group();
+    if (frameOn) {
+      out.add(frame);
+      [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([sx, sz]) => posts(frame, 0.24, 0.24, sx * (W / 2 - 0.06), sz * (D / 2 - 0.06)));
+      for (let b = 1; b < p.bays; b++) { const x = -W / 2 + b * p.bay_w; posts(frame, 0.16, 0.05, x, D / 2 + 0.025); posts(frame, 0.16, 0.05, x, -D / 2 - 0.025); }
+      for (let c = 1; c < sideCols; c++) { const z = -D / 2 + c * sideW; posts(frame, 0.05, 0.16, W / 2 + 0.025, z); posts(frame, 0.05, 0.16, -W / 2 - 0.025, z); }
+      const DOORS = new Set(["door", "door2", "glassdoor", "archdoor"]), db = [];
+      for (let b = 0; b < p.bays; b++) if (DOORS.has(cellType(p, cells, 0, b))) db.push(b);
+      const y0 = p.floor_h - 0.12;                                   // ayvon devorga birinchi qavat shiftida tutashadi
+      if (db.length && y0 > 2.6) {
+        const b0 = Math.max(0, db[0] - 1), b1 = Math.min(p.bays - 1, db[db.length - 1] + 1);
+        const x0 = -W / 2 + b0 * p.bay_w, x1 = -W / 2 + (b1 + 1) * p.bay_w, span = x1 - x0 + 0.4, dp = 2.1, drop = 0.5;
+        const ang = Math.atan2(drop, dp), len = Math.hypot(dp, drop) + 0.25;
+        const pc = new THREE.Group(); pc.position.set((x0 + x1) / 2, 0, D / 2); pc.rotation.y = -Math.PI / 2; pc.userData.fl = 0; frame.add(pc);
+        // lokal +x — ko'chaga (dunyoda +z), lokal z — fasad bo'ylab
+        const sl = tiled ? tileUp(box(len, 0.12, span, roofMat, dp / 2, y0 - drop / 2, 0), 1) : box(len, 0.12, span, roofMat, dp / 2, y0 - drop / 2, 0);
+        sl.rotation.z = -ang; pc.add(sl);
+        const ph = y0 - drop - 0.12, n = Math.max(2, Math.ceil(span / 2.6) + 1);
+        pc.add(box(0.16, 0.18, span, frameM, dp - 0.2, ph + 0.03, 0));   // bo'g'ot to'sini
+        for (let i = 0; i < n; i++) pc.add(box(0.16, ph, 0.16, frameM, dp - 0.2, ph / 2, -span / 2 + 0.25 + (span - 0.5) * i / (n - 1)));
       }
     }
 
@@ -992,21 +1085,22 @@
     if (p.roof === "nishab") {
       const oh = 0.55, R = g.R, yE = Hb - R * oh / (W / 2), len = Math.hypot(W / 2 + oh, Hb + R - yE), ang = Math.atan2(Hb + R - yE, W / 2 + oh);
       const mid = (-(W / 2 + oh) + 0) / 2, midY = (yE + Hb + R) / 2;
-      const sl = box(len, 0.25, D + 2 * oh, roofMat, mid, midY + 0.12, 0); sl.rotation.z = ang;
-      const sr = box(len, 0.25, D + 2 * oh, roofMat, -mid, midY + 0.12, 0); sr.rotation.z = -ang;
+      const sl = tileUp(box(len, 0.25, D + 2 * oh, roofMat, mid, midY + 0.12, 0), -1); sl.rotation.z = ang;
+      const sr = tileUp(box(len, 0.25, D + 2 * oh, roofMat, -mid, midY + 0.12, 0), 1); sr.rotation.z = -ang;
       out.add(sl, sr);
+      if (tiled) out.add(ridge(D + 2 * oh, 0, Hb + R + 0.36, 0, false));
       const tri = new THREE.Shape(); tri.moveTo(-W / 2, 0); tri.lineTo(W / 2, 0); tri.lineTo(0, R); tri.lineTo(-W / 2, 0);
       const triGeo = track(new THREE.ExtrudeGeometry(tri, { depth: T, bevelEnabled: false }));
-      const triMat = wallMat(W, R);
+      const triMat = gableMat(W, R);
       out.add(mk(triGeo, triMat, 0, Hb, D / 2 - T));
       const gb = mk(triGeo, triMat, 0, Hb, -(D / 2 - T)); gb.rotation.y = Math.PI; out.add(gb);
     }
 
     if (p.roof === "bir") {                                       // bir nishabli tom: qiya plita + old/orqa devor uchburchagi
       const oh = 0.55, R = g.R, k = R / W, len = Math.hypot(W + 2 * oh, R + 2 * k * oh), ang = Math.atan2(R, W);
-      const sl = box(len, 0.3, D + 2 * oh, roofMat, 0, Hb + R / 2 + 0.15, 0); sl.rotation.z = ang; out.add(sl);
+      const sl = tileUp(box(len, 0.3, D + 2 * oh, roofMat, 0, Hb + R / 2 + 0.15, 0), -1); sl.rotation.z = ang; out.add(sl);
       const tri = new THREE.Shape(); tri.moveTo(-W / 2, 0); tri.lineTo(W / 2, 0); tri.lineTo(W / 2, R); tri.lineTo(-W / 2, 0);
-      const triGeo = track(new THREE.ExtrudeGeometry(tri, { depth: T, bevelEnabled: false })), triMat = wallMat(W, R);
+      const triGeo = track(new THREE.ExtrudeGeometry(tri, { depth: T, bevelEnabled: false })), triMat = gableMat(W, R);
       out.add(mk(triGeo, triMat, 0, Hb, D / 2 - T), mk(triGeo, triMat, 0, Hb, -D / 2));
       out.add(box(T, R, D, wallMat(D, R), W / 2 - T / 2, Hb + R / 2, 0));             // baland tomondagi yon devor
     }
@@ -1047,7 +1141,7 @@
     const roofG = new THREE.Group();
     out.children.slice(roofMark).forEach(c => roofG.add(c));
     out.add(roofG);
-    return { group: out, g, roofG, ceilG, floorGs, wallGroups: [front, back, right, left], frontG: front, dark, coll };
+    return { group: out, g, roofG, ceilG, floorGs, wallGroups: frameOn ? [front, back, right, left, frame] : [front, back, right, left], frontG: front, dark, coll };
   }
 
   // ---------- Geometrik yordamchi chiziqlar (o'lchamlar, o'qlar, diagonallar, chegara qutisi) ----------
@@ -1139,7 +1233,7 @@
       glassMat: track(real ? new THREE.MeshStandardMaterial({ color: 0x1e2c38, roughness: 0.03, metalness: 0.92, envMapIntensity: 1.35, transparent: true, opacity: 0.9, side: THREE.DoubleSide })   // osmonni aks ettiradi
                            : new THREE.MeshStandardMaterial({ color: 0x4d7396, roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.72, side: THREE.DoubleSide })),
       ironMat: track(new THREE.MeshStandardMaterial({ color: 0x2a2f33, roughness: real ? 0.45 : 0.6, metalness: real ? 0.6 : 0 })),
-      roofMat: track(real ? realMat("roof", "#7e4632") : new THREE.MeshStandardMaterial({ color: 0x6a5047, roughness: 0.8 })),
+      roofMat: track(real ? realMat("roof", ROOF_TILE) : new THREE.MeshStandardMaterial({ color: 0x6a5047, roughness: 0.8 })),
     };
 
     const items = site.list.map(b => makeBuilding(b.params, b.cells, shared, b.interior));
@@ -1224,7 +1318,7 @@
     buildYard(site);
     if (real) {                                                      // realistik: maket plintasi va to'r o'rniga maysa, osmon, daraxtlar
       ensureSky(); plinth.visible = false; grid.visible = false; shadowPlane.visible = false;
-      realSurroundings(layout, mx, mz, Math.max(totalW, Dmax));
+      realSurroundings(layout, mx, mz, Math.max(totalW, Dmax), site.list);
     }
     updateSky(); realPost(group);
     selBox = new THREE.BoxHelper(undefined, 0xffd166); track(selBox.geometry); track(selBox.material); selBox.raycast = () => {}; selBox.visible = false; selBox.material.depthTest = false; selBox.renderOrder = 30; group.add(selBox);
